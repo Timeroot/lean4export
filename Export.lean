@@ -83,27 +83,27 @@ partial def dumpConstant (c : Name) : M Unit := do
   if (← get).visitedConstants.contains c then
     return
   modify fun st => { st with visitedConstants := st.visitedConstants.insert c }
-  match (← read).env.find? c |>.get! with
-  | .axiomInfo val => do
+  match (← read).env.find? c with
+  | some (.axiomInfo val) => do
     dumpDeps val.type
     IO.println s!"#AX {← dumpName c} {← dumpExpr val.type} {← seq <$> val.levelParams.mapM dumpName}"
-  | .defnInfo val => do
+  | some (.defnInfo val) => do
     if val.safety != .safe then
       return
     dumpDeps val.type
     dumpDeps val.value
     IO.println s!"#DEF {← dumpName c} {← dumpExpr val.type} {← dumpExpr val.value} {← seq <$> val.levelParams.mapM dumpName}"
-  | .thmInfo val => do
+  | some (.thmInfo val) => do
     dumpDeps val.type
     dumpDeps val.value
     IO.println s!"#DEF {← dumpName c} {← dumpExpr val.type} {← dumpExpr val.value} {← seq <$> val.levelParams.mapM dumpName}"
-  | .opaqueInfo val  =>
+  | some (.opaqueInfo val) =>
     if val.isUnsafe then
       return
     dumpDeps val.type
     dumpDeps val.value
     IO.println s!"#DEF {← dumpName c} {← dumpExpr val.type} {← dumpExpr val.value} {← seq <$> val.levelParams.mapM dumpName}"
-  | .quotInfo _ =>
+  | some (.quotInfo _) =>
     -- Lean 4 uses 4 separate `Quot` declarations in the environment, but Lean 3 uses a single special declarations
     if (← get).visitedQuot then
       return
@@ -111,13 +111,14 @@ partial def dumpConstant (c : Name) : M Unit := do
     -- the only dependency of the quot module
     dumpConstant `Eq
     IO.println s!"#QUOT"
-  | .inductInfo val => do
+  | some (.inductInfo val) => do
     dumpDeps val.type
     for ctor in val.ctors do
-      dumpDeps ((← read).env.find? ctor |>.get!.type)
-    let ctors ← (·.flatten) <$> val.ctors.mapM fun ctor => return [← dumpName ctor, ← dumpExpr ((← read).env.find? ctor |>.get!.type)]
+      dumpDeps (((← read).env.find? ctor |>.elim (panic! s!"Bad {ctor} from {val.all}") id).type)
+    let ctors ← (·.flatten) <$> val.ctors.mapM fun ctor => return [← dumpName ctor, ← dumpExpr (((← read).env.find? ctor |>.elim (panic! s!"Bad 2 {ctor} from {val.all}") id).type)]
     IO.println s!"#IND {val.numParams} {← dumpName c} {← dumpExpr val.type} {val.numCtors} {seq ctors} {← seq <$> val.levelParams.mapM dumpName}"
-  | .ctorInfo _ | .recInfo _ => return
+  | some (.ctorInfo _) | some (.recInfo _) => return
+  | none => panic! s!"Bad3 {c}"
 where
   dumpDeps e := do
     for c in e.getUsedConstants do
